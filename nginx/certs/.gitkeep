@@ -1,0 +1,5 @@
+# Place your TLS certificate here as:
+#   nginx/certs/fullchain.pem
+#   nginx/certs/privkey.pem
+# Then uncomment the 443 server block in nginx/conf.d/default.conf
+# and forward HTTPS_PORT in docker-compose.yml.

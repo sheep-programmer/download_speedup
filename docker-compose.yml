@@ -1,0 +1,86 @@
+name: download-speedup
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: download-speedup-backend:latest
+    container_name: speedup-backend
+    restart: unless-stopped
+    environment:
+      LISTEN_ADDR: ":8080"
+      MAX_FILE_SIZE: "${MAX_FILE_SIZE:-10737418240}"
+      REQUEST_TIMEOUT_SECONDS: "${REQUEST_TIMEOUT_SECONDS:-3600}"
+      UPSTREAM_DIAL_TIMEOUT_SECONDS: "${UPSTREAM_DIAL_TIMEOUT_SECONDS:-15}"
+      RATE_LIMIT_RPS: "${RATE_LIMIT_RPS:-5}"
+      RATE_LIMIT_BURST: "${RATE_LIMIT_BURST:-20}"
+      MAX_CONCURRENT_PER_IP: "${MAX_CONCURRENT_PER_IP:-4}"
+      MAX_CONCURRENT_TOTAL: "${MAX_CONCURRENT_TOTAL:-256}"
+      ALLOWED_DOMAINS: "${ALLOWED_DOMAINS:-github.com,raw.githubusercontent.com,gist.githubusercontent.com,gist.github.com,objects.githubusercontent.com,codeload.github.com,api.github.com,github-releases.githubusercontent.com,github-cloud.githubusercontent.com,user-images.githubusercontent.com,avatars.githubusercontent.com,media.githubusercontent.com,private-user-images.githubusercontent.com,release-assets.githubusercontent.com,huggingface.co,cdn-lfs.huggingface.co,pypi.org,files.pythonhosted.org,registry.npmjs.org}"
+      DOMAIN_MODE: "${DOMAIN_MODE:-whitelist}"
+      LOG_LEVEL: "${LOG_LEVEL:-info}"
+      PUBLIC_BASE_URL: "${PUBLIC_BASE_URL:-}"
+      TRUST_PROXY: "true"
+    expose:
+      - "8080"
+    networks:
+      - speedup-net
+    healthcheck:
+      test: ["CMD", "/app/speedup", "-healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    volumes:
+      - ./logs/backend:/var/log/speedup
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:size=64M
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+        reservations:
+          memory: 64M
+
+  nginx:
+    build:
+      context: ./nginx
+      dockerfile: Dockerfile
+    image: download-speedup-nginx:latest
+    container_name: speedup-nginx
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+      - "${HTTPS_PORT:-8443}:443"
+    volumes:
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+      - ./frontend:/usr/share/nginx/html:ro
+      - ./logs/nginx:/var/log/nginx
+    environment:
+      NGINX_SERVER_NAME: "${NGINX_SERVER_NAME:-_}"
+    networks:
+      - speedup-net
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  speedup-net:
+    driver: bridge
+    name: speedup-net

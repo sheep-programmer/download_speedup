@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="description" content="Self-hosted accelerator for GitHub, Hugging Face and other large-file downloads. Paste a URL, get a mirror link." />
+<meta name="color-scheme" content="dark light" />
+<title>Download Speedup — accelerator for external resources</title>
+<link rel="stylesheet" href="/style.css" />
+<link rel="icon" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><text y='20' font-size='22'>%E2%9A%A1</text></svg>" />
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="home">
+      <span class="brand-mark" aria-hidden="true">⚡</span>
+      <span class="brand-name">Download Speedup</span>
+    </a>
+    <nav class="topnav" aria-label="primary">
+      <a href="#how">How it works</a>
+      <a href="#supported">Supported sources</a>
+      <a href="#api">API</a>
+      <a href="#status">Status</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="wrap">
+      <div class="eyebrow">Self-hosted · streaming · zero external dependencies</div>
+      <h1>Paste a URL.<br/>Get an accelerated mirror link.</h1>
+      <p class="lede">
+        A small, fast HTTP relay you run on your own server.
+        Drop a GitHub release, raw file, or Hugging Face model URL into the box —
+        we'll hand back a link that streams the bytes through your server
+        instead of forcing your users to crawl across the public internet.
+      </p>
+
+      <form id="generator" class="generator" novalidate>
+        <label for="url-input" class="visually-hidden">Original URL</label>
+        <div class="input-row">
+          <input
+            id="url-input"
+            type="url"
+            inputmode="url"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="https://github.com/user/repo/releases/download/v1.0/asset.tar.gz"
+            required
+          />
+          <button id="generate-btn" type="submit">
+            <span class="btn-label">Generate</span>
+            <svg class="btn-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          </button>
+        </div>
+        <p class="hint" id="form-hint">Press <kbd>Enter</kbd> to generate. The mirror link is created locally — your URL isn't sent anywhere until you click it.</p>
+      </form>
+
+      <div id="result" class="result" hidden>
+        <div class="result-header">
+          <span class="result-label">Accelerated link</span>
+          <span id="result-host" class="result-host"></span>
+        </div>
+        <div class="result-row">
+          <code id="result-url" class="result-url"></code>
+          <button id="copy-btn" class="copy-btn" type="button" aria-label="Copy">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+            <span>Copy</span>
+          </button>
+        </div>
+        <div class="result-actions">
+          <a id="result-open" class="action" target="_blank" rel="noopener">Open in new tab ↗</a>
+          <button id="result-curl" class="action" type="button">Copy curl command</button>
+          <button id="result-wget" class="action" type="button">Copy wget command</button>
+        </div>
+      </div>
+
+      <div id="error" class="alert" role="alert" hidden></div>
+    </div>
+  </section>
+
+  <section id="how" class="section">
+    <div class="wrap">
+      <h2>How it works</h2>
+      <div class="cards">
+        <article class="card">
+          <div class="card-step">01</div>
+          <h3>You paste a URL</h3>
+          <p>Any HTTPS link from a host the administrator has allowed. GitHub blob URLs are rewritten to <code>raw.githubusercontent.com</code> automatically.</p>
+        </article>
+        <article class="card">
+          <div class="card-step">02</div>
+          <h3>We rewrite it</h3>
+          <p>The link is prefixed with this server. Two URL styles are supported: <code>/&lt;original-url&gt;</code> and <code>/api/proxy?url=…</code>.</p>
+        </article>
+        <article class="card">
+          <div class="card-step">03</div>
+          <h3>Your server streams it</h3>
+          <p>The Go backend opens a connection upstream, validates the host against the allowlist, then pipes the body byte-for-byte to the client. <code>Range</code> headers are forwarded, so resumable downloads just work.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section id="supported" class="section section-alt">
+    <div class="wrap">
+      <h2>Allowed sources</h2>
+      <p class="muted">These are the upstream hosts your administrator has enabled. Anything else is rejected with HTTP&nbsp;403.</p>
+      <ul id="domain-list" class="chips" aria-live="polite"></ul>
+    </div>
+  </section>
+
+  <section id="api" class="section">
+    <div class="wrap">
+      <h2>API</h2>
+      <div class="api-grid">
+        <div>
+          <h3>Generate a link without the UI</h3>
+          <pre><code>curl -sS -X POST <span id="api-base-1">{base}</span>/api/generate \
+  -H 'content-type: application/json' \
+  -d '{"url":"https://github.com/owner/repo/releases/download/v1/file.zip"}'</code></pre>
+        </div>
+        <div>
+          <h3>Download a file through the proxy</h3>
+          <pre><code># Path style — paste the full URL after the slash
+curl -L -o file.zip <span id="api-base-2">{base}</span>/https://github.com/owner/repo/releases/download/v1/file.zip
+
+# Query style — useful when the URL contains odd characters
+curl -L -o file.zip "<span id="api-base-3">{base}</span>/api/proxy?url=https%3A%2F%2Fgithub.com%2F..."</code></pre>
+        </div>
+        <div>
+          <h3>Health &amp; configuration</h3>
+          <pre><code>GET /healthz       # liveness probe
+GET /api/config    # public configuration (limits, allowed domains)
+GET /api/stats     # uptime, totals, recent downloads</code></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="status" class="section section-alt">
+    <div class="wrap">
+      <h2>Server status</h2>
+      <div class="stats" id="stats-grid">
+        <div class="stat"><div class="stat-label">Uptime</div><div class="stat-value" data-stat="uptime">–</div></div>
+        <div class="stat"><div class="stat-label">Active downloads</div><div class="stat-value" data-stat="active">–</div></div>
+        <div class="stat"><div class="stat-label">Total requests</div><div class="stat-value" data-stat="total">–</div></div>
+        <div class="stat"><div class="stat-label">Bytes served</div><div class="stat-value" data-stat="bytes">–</div></div>
+      </div>
+      <h3 class="recent-heading">Recent downloads</h3>
+      <div class="recent-wrap">
+        <table class="recent">
+          <thead>
+            <tr><th>Time</th><th>Host</th><th>Status</th><th class="num">Size</th><th class="num">Duration</th></tr>
+          </thead>
+          <tbody id="recent-body">
+            <tr><td colspan="5" class="muted">No requests yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>Download Speedup · self-hosted · streaming HTTP relay</div>
+    <div class="footer-meta">
+      <span id="footer-version">v–</span>
+      <span aria-hidden="true">·</span>
+      <a href="/healthz">healthz</a>
+      <span aria-hidden="true">·</span>
+      <a href="/api/stats">stats</a>
+    </div>
+  </div>
+</footer>
+
+<script src="/app.js" defer></script>
+</body>
+</html>

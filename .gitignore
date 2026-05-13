@@ -1,0 +1,14 @@
+.env
+logs/
+nginx/certs/*
+!nginx/certs/.gitkeep
+*.log
+*.pem
+*.key
+*.crt
+backend/speedup
+backend/speedup.exe
+
+# Release artifact built by tooling, not source.
+download_speedup.zip
+
